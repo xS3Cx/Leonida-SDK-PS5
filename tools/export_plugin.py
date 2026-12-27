@@ -5,13 +5,14 @@ import json
 from pathlib import Path
 import re
 import stat
+import struct
 import sys
 import tempfile
 
 from registry import ROOT, load, read_registry
 from sdk import PROFILE_LABELS, host_profile, inspect_package
 from simulate import chunk, configuration, factories, lua
-from source_project import SDK_NOTICE, copy_sources, write_new_directory, _read_member
+from source_project import SDK_NOTICE, copy_sources, new_directory, write_new_directory, _read_member
 from texture_assets import read_textures
 
 # The host reads a local decision alongside the script. Order is part of the
@@ -153,6 +154,28 @@ def plan(package, *, name, profile):
                 vmUsedBytes=None)
 
 
+def init_settings_v071(package, target, *, name, profile):
+    """Prepare a separate first-run file for the v0.7.1 missing-file bug."""
+    if target.is_symlink() or target.resolve().is_relative_to(package.resolve()):
+        raise ValueError("choose a new settings directory outside the package")
+    info = plan(package, name=name, profile=profile)
+    if not {"storage.read", "storage.write"}.intersection(info["permissions"]["declared"]):
+        raise ValueError("the package does not request storage")
+    # L4S1 header, validated manifest ID, zero records and a trailing digest.
+    # A zero-byte file is corrupt. Keep this out of every routine plugin update.
+    identifier = info["id"].encode("ascii")
+    header = struct.Struct("<4sIIB")
+    size = header.size + len(identifier) + sha256().digest_size
+    body = header.pack(b"L4S1", size, 0, len(identifier)) + identifier
+    filename = info["id"] + ".bin"
+    with new_directory(target) as staged:
+        with (staged/filename).open("xb") as stream:
+            stream.write(body + sha256(body).digest())
+    return dict(action="init-settings-v071", id=info["id"], file=filename, bytes=size,
+                destination="/data/leonida/config/lua4u/" + filename,
+                warning="Only copy if the destination file is missing. Never replace saved settings.")
+
+
 def export(package, target, *, name, profile, allow, verify=False):
     if target.is_symlink() or target.resolve().is_relative_to(package.resolve()):
         raise ValueError("choose an output folder outside the package")
@@ -187,16 +210,22 @@ def main(argv=None):
     cli.add_argument("--allow", action="append", default=[], help="one reviewed permission, repeat as needed")
     dest = cli.add_mutually_exclusive_group(required=True)
     dest.add_argument("--plan", action="store_true", help="preview bytes and permissions without writing a plugin")
+    dest.add_argument("--init-settings-v071", type=Path, metavar="DIR",
+                      help="prepare a missing first-run settings file for Menu v0.7.1 in a new directory")
     dest.add_argument("--out", type=Path, help="new directory outside the package")
     dest.add_argument("--verify", type=Path, help="compare a prior export with the current sources")
     args = cli.parse_args(argv)
-    if args.plan and args.allow:
-        cli.error("--plan does not accept --allow. Review the requested permissions first.")
+    if (args.plan or args.init_settings_v071) and args.allow:
+        cli.error("only --out and --verify accept --allow")
     try:
         if args.plan:
             result = plan(args.package, name=args.name, profile=args.profile)
             print(json.dumps(result, indent=2))
             return 0 if result["fits"] else 1
+        if args.init_settings_v071:
+            result = init_settings_v071(args.package, args.init_settings_v071, name=args.name, profile=args.profile)
+            print(json.dumps(result, indent=2))
+            return 0
         print(json.dumps(export(args.package, args.out or args.verify, name=args.name, profile=args.profile,
                                 allow=args.allow, verify=args.verify is not None), indent=2))
     except (ValueError, OSError, RecursionError) as err:

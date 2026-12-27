@@ -21,6 +21,22 @@ python3 tools/sdk.py check --profile settings-v1 examples/settings
 
 The [trip counter](../../examples/settings/main.lua) reads the previous count and saves a new one. Its [manifest](../../examples/settings/manifest.json) requests both new permissions. Request only the ones your mod needs. Static checks cannot establish runtime grants or successful writes.
 
+## First start on Leonida Menu v0.7.1
+
+Lua4u stores each plugin's settings in `/data/leonida/config/lua4u/<manifest-id>.bin`. The loader creates the directories as needed. A new ID starts with no keys and the first successful write creates the file. The counter uses `org.example.settings.bin` even when you export it as `SaveTest.lua`.
+
+The original v0.7.1 loader can mistake a missing file for an I/O failure. If `Settings IO error` appears before the VM starts, creating the directory alone may not help. An updated loader with the first-run fix handles the missing file automatically.
+
+**Only for a missing file on v0.7.1** — stop the plugin and check the exact path above. If a file already exists, preserve it and check `/data/leonida/logs/loader.log`. Never replace an existing store with an empty one. A zero-byte file is invalid.
+
+For a new ID on the affected loader, prepare an empty store separately from the [normal export](export.md). From the SDK root run
+
+```sh
+python3 tools/export_plugin.py examples/settings --profile symbols-v1 --name SaveTest --init-settings-v071 ../SaveTest-settings
+```
+
+This command creates a new local directory with one file and prints its destination. It issues no permissions. Copy **only** `org.example.settings.bin` to `/data/leonida/config/lua4u/` with overwrite disabled. Create that folder first if needed for the copy. Leave the script and its own `.grant` in `/data/leonida/plugins/lua4u/`. Start the example, wait for `Counter committed 1`, then reload and check for `Counter committed 2`. Skip this step on subsequent exports and updates.
+
 ## Decide who owns the data
 
 The [package contract](../design/packages.md#private-settings) ties private settings to the installed package ID. Only one active mod with a given ID may use its store. Resolve duplicate IDs before granting access. Give an independent fork a new ID.

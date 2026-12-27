@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added an optional [first-run settings file](docs/guides/settings.md#first-start-on-leonida-menu-v071) for plugins that encounter `Settings IO error` on Leonida Menu v0.7.1. Use `--init-settings-v071` only when the file is missing. Normal exports and approvals are unchanged.
 - Added **Share mod** to Studio. Authors can distribute one exported Lua or Luau file with the runtime included.
 - Added the standalone [Mod Installer](api/install.html) for Symbols v1 exports. Players can review access and create a personal PS5 ZIP locally without Studio. The script stays unchanged and the approval format remains compatible with Leonida Menu v0.7.1.
 

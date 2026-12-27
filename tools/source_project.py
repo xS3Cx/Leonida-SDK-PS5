@@ -1,5 +1,6 @@
 """Create mod sources and reproducible review archives. Never execute package code."""
 
+from contextlib import contextmanager
 import hashlib
 import io
 import json
@@ -63,6 +64,19 @@ def write_new_directory(destination, files, *, inspect=None):
     if any(not isinstance(key, str) or not (SEGMENT.fullmatch(key) or key in SYMBOL_FILES)
            for key in files):
         raise ValueError("invalid generated file path")
+    with new_directory(destination) as staged:
+        if SYMBOL_FILES.intersection(files):
+            (staged/"scripts").mkdir()
+        for key, content in files.items():
+            with (staged/key).open("xb") as stream:
+                stream.write(content)
+        if inspect is not None:
+            _preflight(staged, inspect)
+
+
+@contextmanager
+def new_directory(destination):
+    """Publish a new directory only after all writes and checks succeed."""
     if destination.exists() or destination.is_symlink():
         raise FileExistsError("destination already exists")
 
@@ -74,13 +88,7 @@ def write_new_directory(destination, files, *, inspect=None):
     with tempfile.TemporaryDirectory(dir=parent) as tmp:
         staged = Path(tmp)/"source"
         staged.mkdir()
-        if SYMBOL_FILES.intersection(files):
-            (staged/"scripts").mkdir()
-        for key, content in files.items():
-            with (staged/key).open("xb") as stream:
-                stream.write(content)
-        if inspect is not None:
-            _preflight(staged, inspect)
+        yield staged
 
         destination.parent.mkdir(parents=True, exist_ok=True)
         if os.name == "nt":

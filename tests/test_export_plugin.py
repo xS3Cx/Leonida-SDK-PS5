@@ -108,6 +108,67 @@ class ExportTests(unittest.TestCase):
         prefix = "-- LeonidaSDK Canvas v2\n-- Settings v1 org.example.settings\n"
         self.assertTrue((self.dest/"Trip.lua").read_text().startswith(prefix+plugin.SDK_NOTICE))
 
+    def test_v071_first_run_store_is_separate_and_never_replaces_data(self):
+        package = ROOT/"examples/settings"
+        args = [str(package), "--profile", "symbols-v1", "--name", "SaveTest",
+                "--init-settings-v071", str(self.dest)]
+        with patch.object(plugin, "receipt", side_effect=AssertionError("unexpected grant")), \
+                redirect_stdout(StringIO()) as output:
+            self.assertEqual(plugin.main(args), 0)
+        store = self.dest/"org.example.settings.bin"
+        self.assertEqual(list(self.dest.iterdir()), [store])
+        self.assertEqual(json.loads(output.getvalue())["destination"], "/data/leonida/config/lua4u/"+store.name)
+        body = b"L4S1\x41\0\0\0\0\0\0\0\x14org.example.settings"
+        self.assertEqual(store.read_bytes(), body + sha256(body).digest())
+        store.write_bytes(b"saved state")
+        with redirect_stderr(StringIO()):
+            self.assertEqual(plugin.main(args), 1)
+        self.assertEqual(store.read_bytes(), b"saved state")
+        for flag, value in (("--allow", "storage.read"), ("--out", str(self.root/"plugin")),
+                            ("--verify", str(self.root/"plugin"))):
+            with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                plugin.main(args + [flag, value])
+
+    def test_v071_first_run_store_checks_package_and_destination(self):
+        args = dict(name="SaveTest", profile="symbols-v1")
+        with self.assertRaisesRegex(ValueError, "does not request storage"):
+            plugin.init_settings_v071(ROOT/"samples/legend", self.dest, **args)
+        self.assertFalse(self.dest.exists())
+        package = ROOT/"examples/settings"
+        with self.assertRaisesRegex(ValueError, "outside the package"):
+            plugin.init_settings_v071(package, package/"out", **args)
+        self.dest.symlink_to(self.root/"missing", target_is_directory=True)
+        with self.assertRaises(ValueError):
+            plugin.init_settings_v071(package, self.dest, **args)
+        self.assertFalse((self.root/"missing").exists())
+
+    def test_v071_interrupted_output_can_be_retried_with_a_long_id(self):
+        package = self.root/"mod"
+        package.mkdir()
+        identifier = "org.example." + "a"*116
+        manifest = dict(id=identifier, name="Reader", author="SDK", version="0.1.0", sdk="0.1.0",
+                        entry="main.luau", permissions=["storage.read"])
+        (package/"manifest.json").write_text(json.dumps(manifest))
+        (package/"main.luau").write_text('error("never run")\n')
+        args = dict(name="Reader", profile="symbols-v1")
+        original_open = Path.open
+
+        def partial_write(path, *a, **kw):
+            if path.suffix == ".bin":
+                with original_open(path, "xb") as stream:
+                    stream.write(b"L4")
+                raise OSError("interrupted")
+            return original_open(path, *a, **kw)
+
+        with patch.object(Path, "open", partial_write), self.assertRaisesRegex(OSError, "interrupted"):
+            plugin.init_settings_v071(package, self.dest, **args)
+        self.assertEqual(list(self.root.iterdir()), [package])
+        plugin.init_settings_v071(package, self.dest, **args)
+        data = (self.dest/(identifier+".bin")).read_bytes()
+        self.assertEqual(data[12], 128)
+        self.assertEqual(data[13:-32], identifier.encode("ascii"))
+        self.assertEqual(data[-32:], sha256(data[:-32]).digest())
+
     def test_exact_bytes_and_review(self):
         result = self.run_export()
         script = self.dest/"Test.luau"

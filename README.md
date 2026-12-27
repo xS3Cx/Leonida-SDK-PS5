@@ -114,7 +114,7 @@ Ready to build your own? [Create a Lua or Luau project](docs/guides/create.md), 
 | A controller menu | [Base Menu](examples/base-menu/main.luau) | [Input focus and cleanup](docs/guides/controls.md) |
 | A map overlay | [Atlas Game](samples/atlas-game/main.lua) | [Button glyphs and blip IDs](docs/guides/game-symbols.md) |
 | A textured panel | [Atlas](samples/atlas/main.lua) | [Load, draw and release PNGs](docs/guides/textures.md) |
-| A persistent counter | [Trip counter](examples/settings/main.lua) | [Settings and reloads](docs/design/packages.md) |
+| A persistent counter | [Trip counter](examples/settings/main.lua) | [Settings, reloads and the v0.7.1 first-start fix](docs/guides/settings.md#first-start-on-leonida-menu-v071) |
 
 ### Leonida SDK Studio
 
